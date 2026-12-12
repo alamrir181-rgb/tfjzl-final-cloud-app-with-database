@@ -1,7 +1,7 @@
 from django.shortcuts import render
 from django.http import HttpResponseRedirect
 # <HINT> Import any new Models here
-from .models import Course, Enrollment
+from .models import Course, Enrollment, Question, Choice, Submission
 from django.contrib.auth.models import User
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import reverse
@@ -131,6 +131,71 @@ def extract_answers(request):
         # For each selected choice, check if it is a correct answer or not
         # Calculate the total score
 #def show_exam_result(request, course_id, submission_id):
+def submit(request, course_id):
+    course = get_object_or_404(Course, pk=course_id)
+    enrollment = get_object_or_404(
+        Enrollment, user=request.user, course=course
+    )
 
+    submission = Submission.objects.create(enrollment=enrollment)
+
+    selected_answers = extract_answers(request)
+
+    for choice_id in selected_answers:
+        choice = get_object_or_404(Choice, pk=choice_id)
+        if choice.question.course_id == course.id:
+            submission.choices.add(choice)
+
+    return redirect(
+        'onlinecourse:show_exam_result',
+        course_id=course.id,
+        submission_id=submission.id
+    )
+
+
+def show_exam_result(request, course_id, submission_id):
+    course = get_object_or_404(Course, pk=course_id)
+    submission = get_object_or_404(
+        Submission, pk=submission_id, enrollment__course=course
+    )
+
+    questions = Question.objects.filter(course=course)
+    total_score = 0
+    total_grade = sum(question.grade for question in questions)
+    results = []
+
+    for question in questions:
+        selected_choices = submission.choices.filter(
+            question=question
+        )
+        selected_ids = list(
+            selected_choices.values_list('id', flat=True)
+        )
+
+        is_correct = question.is_get_score(selected_ids)
+
+        if is_correct:
+            total_score += question.grade
+
+        results.append({
+            'question': question,
+            'selected_choices': selected_choices,
+            'is_correct': is_correct,
+        })
+
+    grade = (total_score / total_grade * 100) if total_grade else 0
+
+    context = {
+        'course': course,
+        'submission': submission,
+        'grade': grade,
+        'results': results,
+    }
+
+    return render(
+        request,
+        'onlinecourse/exam_result_bootstrap.html',
+        context
+    )
 
 
